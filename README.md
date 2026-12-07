@@ -43,7 +43,7 @@ nala_0.18.3-1+noble_arm64.deb
 
 The suite and architecture are in the name, so the files do not overwrite each other. `upstream_ref` in `package.yaml` is empty: lx uses the `--version` argument as the GitLab tag. Tags on GitLab keep the `v` prefix. The Debian version drops it.
 
-lx is installed from [ranjithrajv/lx](https://github.com/ranjithrajv/lx) at commit `cbebafbf9a86ac875607ea4e7152f959d24592ae` via mise (`cargo:ranjithrajv/lx` in `mise.toml`). That repository has no release tags yet. `jdx/mise-action` installs rust and lx and caches them per suite and architecture (lx is glibc-linked, so suites must not share an install). lx's composite action is not used: it compiles once and packages every suite from that one binary, and it has no input for a single suite.
+lx is installed from [ranjithrajv/lx](https://github.com/ranjithrajv/lx) via mise (`cargo:ranjithrajv/lx = latest` in `mise.toml`; default branch, since that repo has no release tags). `jdx/mise-action` installs rust and lx and caches them per suite and architecture (lx is glibc-linked, so suites must not share an install). lx's composite action is not used: it compiles once and packages every suite from that one binary, and it has no input for a single suite.
 
 ## Install
 
@@ -63,7 +63,7 @@ The package Pre-Depends on `apt` and Depends on the shared libraries found on th
 Match the suite you pass to the system you are on. This example is bookworm, on a bookworm machine or in a bookworm container:
 
 ```sh
-# mise installs rust + lx at the pinned commit in mise.toml
+# mise installs rust + lx@latest from mise.toml
 curl -fsSL https://mise.run | sh
 ~/.local/bin/mise install
 eval "$(~/.local/bin/mise activate bash)"   # or: mise exec -- …

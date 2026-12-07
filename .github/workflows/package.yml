@@ -61,14 +61,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # ranjithrajv/lx has no release tags. Pin the commit CI builds.
-  # Keep this in sync with cargo:ranjithrajv/lx in mise.toml. Release notes
-  # cite it; jdx/mise-action installs from that file. lx's composite action
-  # always builds every configured suite from one compile and has no
-  # per-suite input, so CI installs the CLI instead.
-  LX_SHA: cbebafbf9a86ac875607ea4e7152f959d24592ae
-  # Keep rustup/cargo state inside the mise data dir so jdx/mise-action's
-  # cache covers the toolchain, not only mise's "rust installed" marker.
+  # jdx/mise-action installs rust + cargo:ranjithrajv/lx@latest from
+  # mise.toml. lx's composite action always builds every configured suite
+  # from one compile and has no per-suite input, so CI installs the CLI.
+  # Keep rustup/cargo state inside the mise data dir so the action's cache
+  # covers the toolchain, not only mise's "rust installed" marker.
   # GHA sets HOME=/github/home inside job containers.
   MISE_RUSTUP_HOME: /github/home/.local/share/mise/rustup
   MISE_CARGO_HOME: /github/home/.local/share/mise/cargo
@@ -171,7 +168,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # mise.toml (from main) pins rust and cargo:ranjithrajv/lx @ LX_SHA.
+      # mise.toml selects rust@stable and cargo:ranjithrajv/lx@latest.
       # Cache key includes the suite: lx is glibc-linked, so bookworm and
       # sid must not share an install. MISE_ENABLE_TOOLS skips jactionlint.
       - name: Install rust and lx with mise
@@ -186,9 +183,6 @@ jobs:
           cargo --version
           lx --version
           mise ls
-          # mise.toml pins cargo:ranjithrajv/lx to rev:$LX_SHA.
-          mise ls --json | tee /tmp/mise-ls.json
-          grep -F "${LX_SHA}" /tmp/mise-ls.json
 
       - name: Resolve the nala version
         id: ver
@@ -303,7 +297,7 @@ jobs:
             "Install the .deb whose filename contains your suite and architecture, for example nala_${VERSION}-1+noble_amd64.deb. See the repository README." \
             "" \
             "Suites: Debian bookworm, trixie, forky, sid; Ubuntu jammy, noble, resolute. amd64 and arm64." \
-            "lx: https://github.com/ranjithrajv/lx/commit/${LX_SHA}" \
+            "lx: https://github.com/ranjithrajv/lx (mise cargo:ranjithrajv/lx@latest)" \
             > /tmp/release-notes.md
           # A failed upload leaves a draft. `gh release view` sees that draft,
           # so a retry must still end with --draft=false or the packages stay
