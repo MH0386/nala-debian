@@ -315,17 +315,18 @@ jobs:
             "Suites: Debian bookworm, trixie, forky, sid; Ubuntu jammy, noble, resolute. amd64 and arm64." \
             "lx: https://github.com/ranjithrajv/lx/commit/${LX_SHA}" \
             > /tmp/release-notes.md
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${debs[@]}" --clobber
-            gh release edit "$TAG" --title "nala ${VERSION}" --notes-file /tmp/release-notes.md
-          else
-            # Stay a draft until every file is uploaded, so a failed upload
-            # does not publish a partial set.
+          # A failed upload leaves a draft. `gh release view` sees that draft,
+          # so a retry must still end with --draft=false or the packages stay
+          # unpublished. Creating again would also collide with the leftover draft.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --draft \
               --title "nala ${VERSION}" \
               --notes-file /tmp/release-notes.md \
               --target "$GITHUB_SHA"
-            gh release upload "$TAG" "${debs[@]}" --clobber
-            gh release edit "$TAG" --draft=false
           fi
+          gh release upload "$TAG" "${debs[@]}" --clobber
+          gh release edit "$TAG" \
+            --draft=false \
+            --title "nala ${VERSION}" \
+            --notes-file /tmp/release-notes.md
