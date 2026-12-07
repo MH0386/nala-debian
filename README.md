@@ -32,7 +32,7 @@ The GitHub Actions workflow builds each suite inside a container of that suite a
 
 ## What gets published
 
-Push a tag `v0.18.3` (or `0.18.3`), or publish a GitHub release for that tag, or run the **Package nala** workflow manually and type the version. The workflow builds `.deb` files, uploads them as artifacts, and attaches them to a GitHub release titled `nala 0.18.3` on tag `v0.18.3`.
+Push a tag `v0.18.3` (or `0.18.3`), or publish a GitHub release for that tag. The workflow builds `.deb` files and attaches them to a GitHub release titled `nala 0.18.3` on tag `v0.18.3`. A manual run uploads the same files as artifacts. It attaches them to a release only if you set the `publish` input. Container steps run under bash: the images' `/bin/sh` is dash, which does not accept `set -o pipefail` or `[[ ]]`.
 
 Filenames look like:
 

@@ -7,6 +7,13 @@
 # architecture (`nala_<version>-1+<suite>_<arch>.deb`).
 name: Package nala
 
+# Container images use dash as /bin/sh. `set -o pipefail` and `[[ ]]` are
+# bash. Without this, bookworm/jammy/noble die on the first step and newer
+# suites skip the lx build (`[[: not found` is not a failed `if` test).
+defaults:
+  run:
+    shell: bash
+
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +22,11 @@ on:
         required: true
         default: "0.18.3"
         type: string
+      publish:
+        description: "Attach the .debs to a GitHub release. Tag pushes and published releases always do this."
+        required: false
+        default: false
+        type: boolean
   # Tag push is the release path: the workflow builds that version and
   # attaches the .debs to a GitHub release of the same name. Creating the
   # release with the workflow token does not start another run.
@@ -220,6 +232,9 @@ jobs:
   release:
     name: Attach .debs to the GitHub release
     needs: build
+    # A manual run only publishes when publish is true, so a verification
+    # dispatch does not open a release. Tag pushes and release events do.
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
     runs-on: ubuntu-24.04
     steps:
       - name: Download every suite artifact
