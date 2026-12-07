@@ -6,7 +6,7 @@ package_name: nala
 github_repo: volian/nala          # owner/repo on the forge named by `source`
 source: gitlab
 description: "Commandline frontend for the APT package manager"
-# maintainer: "Mohamed Hisham <you@example.com>"   # TODO: fill in your name and email
+maintainer: "Mohamed Hisham Abdelzaher <mohamed.hisham.abdelzaher@gmail.com>"
 license_spdx: GPL-3.0-only
 section: admin
 depends: "apt"                    # lx adds the shared-library deps (libapt-pkg, libssl, ...) from the built ELF
