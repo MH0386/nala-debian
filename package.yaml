@@ -1,0 +1,36 @@
+# nala — Commandline frontend for the APT package manager
+# Upstream: https://gitlab.com/volian/nala (Rust since 0.18, links libapt-pkg via rust-apt)
+# Upstream ships only .debs, so this builds from the source tag with lx's source mode.
+
+package_name: nala
+github_repo: volian/nala          # owner/repo on the forge named by `source`
+source: gitlab
+description: "Commandline frontend for the APT package manager"
+# maintainer: "Mohamed Hisham <you@example.com>"   # TODO: fill in your name and email
+license_spdx: GPL-3.0-only
+section: admin
+depends: "apt"                    # lx adds the shared-library deps (libapt-pkg, libssl, ...) from the built ELF
+
+build_mode: source
+build_system: custom
+upstream_url: "https://gitlab.com/volian/nala/-"   # lx appends /archive/<ref>.tar.gz
+upstream_ref: "v0.18.3"           # GitLab tags carry a v prefix; bump with each release
+architectures: [amd64]            # source builds are native-only: must match the host arch
+
+build_depends:
+  - cargo
+  - rustc
+  - pkgconf
+  - libapt-pkg-dev
+  - libssl-dev
+
+build_commands:
+  - cargo build --release --locked
+
+install_commands:
+  - install -Dm755 target/release/nala "$DESTDIR/usr/bin/nala"
+  - install -Dm644 nala.conf "$DESTDIR/etc/nala/nala.conf"
+  - install -Dm644 debian/nala.fish "$DESTDIR/usr/share/fish/vendor_completions.d/nala.fish"
+  - install -Dm644 debian/_nala "$DESTDIR/usr/share/zsh/vendor-completions/_nala"
+  - mkdir -p "$DESTDIR/usr/share/man/man8"
+  - find target/release/build -path '*/out/*.8' -exec install -m644 {} "$DESTDIR/usr/share/man/man8/" \;
