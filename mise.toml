@@ -10,8 +10,12 @@ bash = true
 "apt:libapt-pkg-dev" = "latest"
 "apt:libssl-dev" = "latest"
 
+# rust: bookworm/jammy archive rustc is below edition 2024 (1.85+).
+# Keep the lx rev in sync with LX_SHA in .github/workflows/package.yml.
+# `crate = "lx"`: the repo also ships a covscan binary crate.
 [tools]
-"cargo:ranjithrajv/lx" = { version = "latest", crate = "lx" }
+rust = "stable"
+"cargo:ranjithrajv/lx" = { version = "rev:cbebafbf9a86ac875607ea4e7152f959d24592ae", crate = "lx", locked = true }
 jactionlint = "latest"
 
 [settings]

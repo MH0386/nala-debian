@@ -62,9 +62,18 @@ concurrency:
 
 env:
   # ranjithrajv/lx has no release tags. Pin the commit CI builds.
-  # lx's composite action always builds every configured suite from one
-  # compile and has no per-suite input, so CI installs the CLI instead.
+  # Keep this in sync with cargo:ranjithrajv/lx in mise.toml. Release notes
+  # cite it; jdx/mise-action installs from that file. lx's composite action
+  # always builds every configured suite from one compile and has no
+  # per-suite input, so CI installs the CLI instead.
   LX_SHA: cbebafbf9a86ac875607ea4e7152f959d24592ae
+  # Keep rustup/cargo state inside the mise data dir so jdx/mise-action's
+  # cache covers the toolchain, not only mise's "rust installed" marker.
+  # GHA sets HOME=/github/home inside job containers.
+  MISE_RUSTUP_HOME: /github/home/.local/share/mise/rustup
+  MISE_CARGO_HOME: /github/home/.local/share/mise/cargo
+  # Package jobs need rust + lx only; skip jactionlint from mise.toml.
+  MISE_ENABLE_TOOLS: rust,cargo:ranjithrajv/lx
 
 jobs:
   build:
@@ -78,7 +87,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Debian. bookworm's archive rustc is 1.63; rustup supplies 1.85+.
+          # Debian. bookworm's archive rustc is 1.63; mise supplies 1.85+.
           - suite: bookworm
             image: debian:bookworm
             arch: amd64
@@ -162,43 +171,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Cache rustup, cargo, and the lx build
-        id: cache
-        uses: actions/cache@v4
+      # mise.toml (from main) pins rust and cargo:ranjithrajv/lx @ LX_SHA.
+      # Cache key includes the suite: lx is glibc-linked, so bookworm and
+      # sid must not share an install. MISE_ENABLE_TOOLS skips jactionlint.
+      - name: Install rust and lx with mise
+        uses: jdx/mise-action@v5
         with:
-          path: |
-            ~/.rustup
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin
-            /opt/lx
-          key: lx-${{ env.LX_SHA }}-${{ matrix.suite }}-${{ matrix.arch }}-v1
+          cache_key: "mise-{{platform}}-{{file_hash}}-${{ matrix.suite }}-${{ matrix.arch }}-{{env.MISE_ENABLE_TOOLS}}"
 
-      - name: Install rustup
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Show the tools mise installed
         run: |
           set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
-          "$HOME/.cargo/bin/rustc" --version
-
-      - name: Put rustup on PATH
-        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Build lx at the pinned commit
-        run: |
-          set -euo pipefail
-          if [[ ! -x /opt/lx/target/release/lx ]]; then
-            rm -rf /opt/lx
-            git init /opt/lx
-            git -C /opt/lx remote add origin https://github.com/ranjithrajv/lx.git
-            git -C /opt/lx fetch --depth 1 origin "${LX_SHA}"
-            git -C /opt/lx checkout --detach FETCH_HEAD
-            cargo build --release --locked --manifest-path /opt/lx/Cargo.toml
-          fi
-          install -m 0755 /opt/lx/target/release/lx /usr/local/bin/lx
+          rustc --version
+          cargo --version
           lx --version
-          git -C /opt/lx rev-parse HEAD
+          mise ls
+          # mise.toml pins cargo:ranjithrajv/lx to rev:$LX_SHA.
+          mise ls --json | tee /tmp/mise-ls.json
+          grep -F "${LX_SHA}" /tmp/mise-ls.json
 
       - name: Resolve the nala version
         id: ver

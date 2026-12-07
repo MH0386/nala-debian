@@ -24,7 +24,7 @@ The GitHub Actions workflow builds each suite inside a container of that suite a
 | Ubuntu questing (25.10) | — | no |
 | Ubuntu stonking (26.10) | — | no |
 
-**bookworm** and **jammy** do build nala 0.18.3. `Cargo.toml` sets `edition = "2024"`, which needs rustc 1.85 or newer (a floor, like `requires-python`). Bookworm's archive rustc is 1.63 and jammy's is 1.75, so the workflow installs a current toolchain with rustup inside the container. rust-apt 0.11.3 documents a minimum of libapt-pkg 2.0.2 and compiled here against jammy's apt 2.4.15 and bookworm's apt 2.6.1. Jammy has no `pkgconf` package (`pkg-config` is the name apt knows); the CI overlay accounts for that.
+**bookworm** and **jammy** do build nala 0.18.3. `Cargo.toml` sets `edition = "2024"`, which needs rustc 1.85 or newer (a floor, like `requires-python`). Bookworm's archive rustc is 1.63 and jammy's is 1.75, so the workflow installs a current toolchain with [mise](https://mise.jdx.dev/) inside the container (`mise.toml`: `rust` plus lx from git). rust-apt 0.11.3 documents a minimum of libapt-pkg 2.0.2 and compiled here against jammy's apt 2.4.15 and bookworm's apt 2.6.1. Jammy has no `pkgconf` package (`pkg-config` is the name apt knows); the CI overlay accounts for that.
 
 **questing** is omitted. lx records its standard-support end as 2026-07-01 and drops expired suites in `filter_expired_distributions`. Passing `--distributions questing` produces no package.
 
@@ -43,7 +43,7 @@ nala_0.18.3-1+noble_arm64.deb
 
 The suite and architecture are in the name, so the files do not overwrite each other. `upstream_ref` in `package.yaml` is empty: lx uses the `--version` argument as the GitLab tag. Tags on GitLab keep the `v` prefix. The Debian version drops it.
 
-lx is installed from [ranjithrajv/lx](https://github.com/ranjithrajv/lx) at commit `cbebafbf9a86ac875607ea4e7152f959d24592ae`. That repository has no release tags yet. The workflow caches the rustup toolchain and the lx build per suite and architecture. lx's composite action is not used: it compiles once and packages every suite from that one binary, and it has no input for a single suite.
+lx is installed from [ranjithrajv/lx](https://github.com/ranjithrajv/lx) at commit `cbebafbf9a86ac875607ea4e7152f959d24592ae` via mise (`cargo:ranjithrajv/lx` in `mise.toml`). That repository has no release tags yet. `jdx/mise-action` installs rust and lx and caches them per suite and architecture (lx is glibc-linked, so suites must not share an install). lx's composite action is not used: it compiles once and packages every suite from that one binary, and it has no input for a single suite.
 
 ## Install
 
@@ -63,15 +63,12 @@ The package Pre-Depends on `apt` and Depends on the shared libraries found on th
 Match the suite you pass to the system you are on. This example is bookworm, on a bookworm machine or in a bookworm container:
 
 ```sh
-# rustup, if the distro rustc is older than 1.85
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+# mise installs rust + lx at the pinned commit in mise.toml
+curl -fsSL https://mise.run | sh
+~/.local/bin/mise install
+eval "$(~/.local/bin/mise activate bash)"   # or: mise exec -- …
 
-# lx, pinned to the same commit as CI
-git clone https://github.com/ranjithrajv/lx.git
-git -C lx checkout cbebafbf9a86ac875607ea4e7152f959d24592ae
-cargo build --release --locked --manifest-path lx/Cargo.toml
-
-./lx/target/release/lx build package.yaml \
+lx build package.yaml \
   --overlay .github/lx-ci-overlay.yaml \
   --version v0.18.3 \
   --distributions bookworm \
@@ -80,7 +77,7 @@ cargo build --release --locked --manifest-path lx/Cargo.toml
   --output dist
 ```
 
-`--overlay` replaces `build_depends` so lx does not apt-install the distro `rustc` (too old on bookworm and jammy) or the package name `pkgconf` (missing on jammy). Rust comes from rustup, which must be ahead of `/usr/bin` on `PATH`.
+`--overlay` replaces `build_depends` so lx does not apt-install the distro `rustc` (too old on bookworm and jammy) or the package name `pkgconf` (missing on jammy). Rust comes from mise, which must be ahead of `/usr/bin` on `PATH`.
 
 ## `depends: apt` does not reach the .deb
 
