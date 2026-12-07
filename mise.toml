@@ -10,7 +10,10 @@ bash = true
 "apt:libapt-pkg-dev" = "latest"
 "apt:libssl-dev" = "latest"
 
+# rust: bookworm/jammy archive rustc is below edition 2024 (1.85+).
+# `crate = "lx"`: the repo also ships a covscan binary crate.
 [tools]
+rust = "stable"
 "cargo:ranjithrajv/lx" = { version = "latest", crate = "lx" }
 jactionlint = "latest"
 
