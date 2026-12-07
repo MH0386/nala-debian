@@ -6,16 +6,29 @@ package_name: nala
 github_repo: volian/nala          # owner/repo on the forge named by `source`
 source: gitlab
 description: "Commandline frontend for the APT package manager"
-# maintainer: "Mohamed Hisham <you@example.com>"   # TODO: fill in your name and email
+maintainer: "Mohamed Hisham Abdelzaher <mohamed.hisham.abdelzaher@gmail.com>"
 license_spdx: GPL-3.0-only
 section: admin
+# Runtime dependency on the apt tools (apt-config, the apt CLI), not only
+# libapt-pkg. lx source mode replaces this field with shlibdeps output
+# whenever any shared library resolves, so the built binary control file
+# does not keep it. `predepends` below is what actually requires apt.
 depends: "apt"                    # lx adds the shared-library deps (libapt-pkg, libssl, ...) from the built ELF
+# Not overwritten by compute_depends(). Pre-Depends is stricter than the
+# Depends: apt line in upstream's debian/control; it is the relation lx
+# still copies into the .deb. See README.
+predepends: "apt"
 
 build_mode: source
 build_system: custom
 upstream_url: "https://gitlab.com/volian/nala/-"   # lx appends /archive/<ref>.tar.gz
-upstream_ref: "v0.18.3"           # GitLab tags carry a v prefix; bump with each release
+# Empty on purpose. lx fetches this ref when set, and otherwise uses the
+# `--version` argument. GitLab tags are v-prefixed (`--version v0.18.3`);
+# the Debian version strips that leading v. A hardcoded ref would ignore
+# the version requested by CI.
+upstream_ref: ""
 architectures: [amd64]            # source builds are native-only: must match the host arch
+                                  # CI passes --architectures for the runner (amd64 or arm64).
 
 build_depends:
   - cargo

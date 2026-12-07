@@ -1,0 +1,15 @@
+# CI-only delta applied with `lx build --overlay`.
+#
+# Top-level keys replace package.yaml's. Two build_depends names are wrong
+# for this matrix:
+#   - `cargo` and `rustc` would apt-install the distro toolchain. Edition
+#     2024 needs rustc 1.85+, which bookworm (1.63) and jammy (1.75) do not
+#     ship. CI installs rustup and puts it first on PATH.
+#   - `pkgconf` is the Debian package name. Ubuntu jammy ships `pkg-config`
+#     and has no `pkgconf` binary package, so `--install-build-deps` fails
+#     there. `pkg-config` exists on jammy and as a transitional package on
+#     current Debian and newer Ubuntu.
+build_depends:
+  - pkg-config
+  - libapt-pkg-dev
+  - libssl-dev

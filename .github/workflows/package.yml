@@ -1,0 +1,282 @@
+# One native nala build per suite.
+#
+# lx source mode compiles once on the host and then stamps that single
+# binary into a .deb per suite. A binary built on a new distro links a
+# newer glibc and libapt-pkg soname, so each suite builds inside its own
+# container. The .deb filename lx writes already contains the suite and
+# architecture (`nala_<version>-1+<suite>_<arch>.deb`).
+name: Package nala
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Nala version to package (0.18.3 or v0.18.3). GitLab tags use the v prefix."
+        required: true
+        default: "0.18.3"
+        type: string
+  # Tag push is the release path: the workflow builds that version and
+  # attaches the .debs to a GitHub release of the same name. Creating the
+  # release with the workflow token does not start another run.
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "[0-9]+.[0-9]+.[0-9]+"
+  # A release published by a person (for example from an existing tag)
+  # builds the same way. Releases this workflow creates use GITHUB_TOKEN,
+  # which does not start a new workflow run.
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nala-debs-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # ranjithrajv/lx has no release tags. Pin the commit CI builds.
+  # lx's composite action always builds every configured suite from one
+  # compile and has no per-suite input, so CI installs the CLI instead.
+  LX_SHA: cbebafbf9a86ac875607ea4e7152f959d24592ae
+
+jobs:
+  build:
+    name: ${{ matrix.suite }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Debian. bookworm's archive rustc is 1.63; rustup supplies 1.85+.
+          - suite: bookworm
+            image: debian:bookworm
+            arch: amd64
+            runner: ubuntu-24.04
+          - suite: bookworm
+            image: debian:bookworm
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - suite: trixie
+            image: debian:trixie
+            arch: amd64
+            runner: ubuntu-24.04
+          - suite: trixie
+            image: debian:trixie
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - suite: forky
+            image: debian:forky
+            arch: amd64
+            runner: ubuntu-24.04
+          - suite: forky
+            image: debian:forky
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - suite: sid
+            image: debian:sid
+            arch: amd64
+            runner: ubuntu-24.04
+          - suite: sid
+            image: debian:sid
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          # Ubuntu. jammy has apt 2.4 and no pkgconf package; the overlay
+          # asks apt for pkg-config. questing is omitted: its standard
+          # support ended 2026-07-01 and lx drops expired suites.
+          # stonking (26.10) is omitted: lx does not list it.
+          - suite: jammy
+            image: ubuntu:jammy
+            arch: amd64
+            runner: ubuntu-24.04
+          - suite: jammy
+            image: ubuntu:jammy
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - suite: noble
+            image: ubuntu:noble
+            arch: amd64
+            runner: ubuntu-24.04
+          - suite: noble
+            image: ubuntu:noble
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - suite: resolute
+            image: ubuntu:resolute
+            arch: amd64
+            runner: ubuntu-24.04
+          - suite: resolute
+            image: ubuntu:resolute
+            arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Install base packages
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            cmake \
+            curl \
+            g++ \
+            git \
+            libapt-pkg-dev \
+            libssl-dev \
+            pkg-config
+
+      - name: Check out this repo
+        uses: actions/checkout@v4
+
+      - name: Cache rustup, cargo, and the lx build
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            /opt/lx
+          key: lx-${{ env.LX_SHA }}-${{ matrix.suite }}-${{ matrix.arch }}-v1
+
+      - name: Install rustup
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
+          "$HOME/.cargo/bin/rustc" --version
+
+      - name: Put rustup on PATH
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build lx at the pinned commit
+        run: |
+          set -euo pipefail
+          if [[ ! -x /opt/lx/target/release/lx ]]; then
+            rm -rf /opt/lx
+            git init /opt/lx
+            git -C /opt/lx remote add origin https://github.com/ranjithrajv/lx.git
+            git -C /opt/lx fetch --depth 1 origin "${LX_SHA}"
+            git -C /opt/lx checkout --detach FETCH_HEAD
+            cargo build --release --locked --manifest-path /opt/lx/Cargo.toml
+          fi
+          install -m 0755 /opt/lx/target/release/lx /usr/local/bin/lx
+          lx --version
+          git -C /opt/lx rev-parse HEAD
+
+      - name: Resolve the nala version
+        id: ver
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            raw="${{ inputs.version }}"
+          else
+            raw="${{ github.ref_name }}"
+          fi
+          case "$raw" in
+            v[0-9]*) tag="$raw" ;;
+            [0-9]*) tag="v$raw" ;;
+            *)
+              echo "::error::version must look like 0.18.3 or v0.18.3 (got '$raw')"
+              exit 1
+              ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Packaging nala $tag for ${{ matrix.suite }} ${{ matrix.arch }}"
+
+      - name: Build the .deb for this suite
+        env:
+          NALA_TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # --distributions limits the stamp to this container's suite.
+          # --architectures overrides package.yaml's amd64 list on arm64
+          # runners. --overlay drops distro rustc/pkgconf from the apt
+          # install. --install-build-deps fills anything still missing.
+          lx build package.yaml \
+            --overlay .github/lx-ci-overlay.yaml \
+            --version "$NALA_TAG" \
+            --distributions "${{ matrix.suite }}" \
+            --architectures "${{ matrix.arch }}" \
+            --install-build-deps \
+            --output dist
+          echo "Built:"
+          ls -l dist/*.deb
+          dpkg-deb -f dist/*.deb Package Version Architecture Depends Pre-Depends
+
+      - name: Upload the .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.suite }}-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Attach .debs to the GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download every suite artifact
+        uses: actions/download-artifact@v4
+        with:
+          pattern: deb-*
+          path: debs
+          merge-multiple: true
+
+      - name: Resolve the release tag
+        id: ver
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            raw="${{ inputs.version }}"
+          else
+            raw="${{ github.ref_name }}"
+          fi
+          case "$raw" in
+            v[0-9]*) tag="$raw" ;;
+            [0-9]*) tag="v$raw" ;;
+            *)
+              echo "version must look like 0.18.3 or v0.18.3 (got '$raw')" >&2
+              exit 1
+              ;;
+          esac
+          ver="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          find debs -name '*.deb' -print
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          mapfile -t debs < <(find debs -name '*.deb' | sort)
+          if [[ ${#debs[@]} -eq 0 ]]; then
+            echo "no .deb files downloaded" >&2
+            exit 1
+          fi
+          printf '%s\n' \
+            "nala ${VERSION}, built natively on each suite so the binary links that suite's glibc and libapt-pkg." \
+            "" \
+            "Install the .deb whose filename contains your suite and architecture, for example nala_${VERSION}-1+noble_amd64.deb. See the repository README." \
+            "" \
+            "Suites: Debian bookworm, trixie, forky, sid; Ubuntu jammy, noble, resolute. amd64 and arm64." \
+            "lx: https://github.com/ranjithrajv/lx/commit/${LX_SHA}" \
+            > /tmp/release-notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${debs[@]}" --clobber
+            gh release edit "$TAG" --title "nala ${VERSION}" --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG" "${debs[@]}" \
+              --title "nala ${VERSION}" \
+              --notes-file /tmp/release-notes.md \
+              --target "${{ github.sha }}"
+          fi
