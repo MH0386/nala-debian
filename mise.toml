@@ -1,0 +1,19 @@
+[bootstrap.mise_shell_activate]
+zsh = true
+bash = true
+
+[bootstrap.packages]
+"apt:build-essential" = "latest"
+"apt:cargo" = "latest"
+"apt:rustc" = "latest"
+"apt:pkgconf" = "latest"
+"apt:libapt-pkg-dev" = "latest"
+"apt:libssl-dev" = "latest"
+
+[tools]
+"cargo:ranjithrajv/lx" = { version = "latest", crate = "lx" }
+jactionlint = "latest"
+
+[settings]
+minimum_release_age = "0h"
+idiomatic_version_file_enable_tools = ["rust"]
