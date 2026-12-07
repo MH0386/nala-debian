@@ -27,9 +27,9 @@ on:
         required: false
         default: false
         type: boolean
-  # Tag push is the release path: the workflow builds that version and
-  # attaches the .debs to a GitHub release of the same name. Creating the
-  # release with the workflow token does not start another run.
+  # Tag push is the release path. In these globs `+` means one or more of
+  # the preceding class, so v0.18.3 matches (that tag started run 47819398764).
+  # The shell step still rejects anything that is not digits and dots.
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
@@ -40,11 +40,24 @@ on:
   release:
     types: [published]
 
+# Build jobs compile upstream source. They can read the repo and upload
+# artifacts. Only the release job can write contents.
 permissions:
-  contents: write
+  contents: read
 
+# v0.18.3 and 0.18.3 are one release. A published release keeps its own
+# tag name, including an unprefixed 0.18.3.
 concurrency:
-  group: nala-debs-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+  group: >-
+    nala-debs-${{
+      github.event_name == 'release'
+        && github.ref_name
+        || (
+          startsWith(github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name, 'v')
+          && (github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name)
+          || format('v{0}', github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name)
+        )
+    }}
   cancel-in-progress: false
 
 env:
@@ -58,6 +71,9 @@ jobs:
     name: ${{ matrix.suite }} ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
+    permissions:
+      contents: read
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -143,6 +159,8 @@ jobs:
 
       - name: Check out this repo
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Cache rustup, cargo, and the lx build
         id: cache
@@ -184,13 +202,11 @@ jobs:
 
       - name: Resolve the nala version
         id: ver
+        env:
+          RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            raw="${{ inputs.version }}"
-          else
-            raw="${{ github.ref_name }}"
-          fi
+          raw="$RAW_VERSION"
           case "$raw" in
             v[0-9]*) tag="$raw" ;;
             [0-9]*) tag="v$raw" ;;
@@ -200,11 +216,13 @@ jobs:
               ;;
           esac
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Packaging nala $tag for ${{ matrix.suite }} ${{ matrix.arch }}"
+          echo "Packaging nala $tag"
 
       - name: Build the .deb for this suite
         env:
           NALA_TAG: ${{ steps.ver.outputs.tag }}
+          SUITE: ${{ matrix.suite }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           # --distributions limits the stamp to this container's suite.
@@ -214,8 +232,8 @@ jobs:
           lx build package.yaml \
             --overlay .github/lx-ci-overlay.yaml \
             --version "$NALA_TAG" \
-            --distributions "${{ matrix.suite }}" \
-            --architectures "${{ matrix.arch }}" \
+            --distributions "$SUITE" \
+            --architectures "$ARCH" \
             --install-build-deps \
             --output dist
           echo "Built:"
@@ -232,10 +250,15 @@ jobs:
   release:
     name: Attach .debs to the GitHub release
     needs: build
-    # A manual run only publishes when publish is true, so a verification
-    # dispatch does not open a release. Tag pushes and release events do.
+    # Every suite must succeed. A missing bookworm package is worse than
+    # waiting to republish the whole set.
+    # A manual run only publishes when publish is true. Tag pushes and
+    # release events do.
     if: github.event_name != 'workflow_dispatch' || inputs.publish
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
     steps:
       - name: Download every suite artifact
         uses: actions/download-artifact@v4
@@ -246,23 +269,29 @@ jobs:
 
       - name: Resolve the release tag
         id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            raw="${{ inputs.version }}"
-          else
-            raw="${{ github.ref_name }}"
-          fi
+          raw="$RAW_VERSION"
           case "$raw" in
-            v[0-9]*) tag="$raw" ;;
-            [0-9]*) tag="v$raw" ;;
+            v[0-9]*) nala_tag="$raw" ;;
+            [0-9]*) nala_tag="v$raw" ;;
             *)
               echo "version must look like 0.18.3 or v0.18.3 (got '$raw')" >&2
               exit 1
               ;;
           esac
-          ver="${tag#v}"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # A release published on tag 0.18.3 keeps that tag. Other events
+          # publish on the v-prefixed tag lx used as the GitLab ref.
+          if [[ "$EVENT_NAME" == "release" ]]; then
+            release_tag="$raw"
+          else
+            release_tag="$nala_tag"
+          fi
+          ver="${nala_tag#v}"
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           find debs -name '*.deb' -print
 
@@ -290,8 +319,13 @@ jobs:
             gh release upload "$TAG" "${debs[@]}" --clobber
             gh release edit "$TAG" --title "nala ${VERSION}" --notes-file /tmp/release-notes.md
           else
-            gh release create "$TAG" "${debs[@]}" \
+            # Stay a draft until every file is uploaded, so a failed upload
+            # does not publish a partial set.
+            gh release create "$TAG" \
+              --draft \
               --title "nala ${VERSION}" \
               --notes-file /tmp/release-notes.md \
-              --target "${{ github.sha }}"
+              --target "$GITHUB_SHA"
+            gh release upload "$TAG" "${debs[@]}" --clobber
+            gh release edit "$TAG" --draft=false
           fi
